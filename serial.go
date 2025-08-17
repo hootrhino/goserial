@@ -51,11 +51,10 @@ type RS485Config struct {
 
 // Port is the interface for controlling serial port.
 type Port interface {
-	io.ReadWriteCloser
-	// Connect connects to the serial port.
+	io.Reader
+	io.Writer
+	io.Closer
 	Open(*Config) error
-	SetReadDeadline(t time.Time) error
-	SetWriteDeadline(t time.Time) error
 }
 
 // Open opens a serial port.

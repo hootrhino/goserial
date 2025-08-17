@@ -2,14 +2,12 @@ package serial
 
 import (
 	"fmt"
+	"golang.org/x/sys/windows"
 	"strings"
-	"syscall"
-	"time"
 )
 
 type port struct {
-	handle syscall.Handle
-
+	handle      windows.Handle
 	oldDCB      c_DCB
 	oldTimeouts c_COMMTIMEOUTS
 }
@@ -17,7 +15,7 @@ type port struct {
 // New allocates and returns a new serial port controller.
 func New() Port {
 	return &port{
-		handle: syscall.InvalidHandle,
+		handle: windows.InvalidHandle,
 	}
 }
 
@@ -29,8 +27,8 @@ func (p *port) Open(c *Config) (err error) {
 	}
 	defer func() {
 		if err != nil {
-			syscall.CloseHandle(p.handle)
-			p.handle = syscall.InvalidHandle
+			windows.CloseHandle(p.handle)
+			p.handle = windows.InvalidHandle
 		}
 	}()
 	err = p.setSerialConfig(c)
@@ -42,12 +40,12 @@ func (p *port) Open(c *Config) (err error) {
 }
 
 func (p *port) Close() (err error) {
-	if p.handle == syscall.InvalidHandle {
+	if p.handle == windows.InvalidHandle {
 		return
 	}
 	err1 := SetCommTimeouts(p.handle, &p.oldTimeouts)
 	err2 := SetCommState(p.handle, &p.oldDCB)
-	err = syscall.CloseHandle(p.handle)
+	err = windows.CloseHandle(p.handle)
 	if err == nil {
 		if err1 == nil {
 			err = err2
@@ -55,7 +53,7 @@ func (p *port) Close() (err error) {
 			err = err1
 		}
 	}
-	p.handle = syscall.InvalidHandle
+	p.handle = windows.InvalidHandle
 	return
 }
 
@@ -63,7 +61,7 @@ func (p *port) Close() (err error) {
 // It is blocked until data received or timeout after p.timeout.
 func (p *port) Read(b []byte) (n int, err error) {
 	var done uint32
-	if err = syscall.ReadFile(p.handle, b, &done, nil); err != nil {
+	if err = windows.ReadFile(p.handle, b, &done, nil); err != nil {
 		return
 	}
 	if done == 0 {
@@ -77,7 +75,7 @@ func (p *port) Read(b []byte) (n int, err error) {
 // Write writes data to the serial port.
 func (p *port) Write(b []byte) (n int, err error) {
 	var done uint32
-	if err = syscall.WriteFile(p.handle, b, &done, nil); err != nil {
+	if err = windows.WriteFile(p.handle, b, &done, nil); err != nil {
 		return
 	}
 	n = int(done)
@@ -93,16 +91,17 @@ func (p *port) setTimeouts(c *Config) error {
 		timeouts.ReadIntervalTimeout = c_MAXDWORD
 		timeouts.ReadTotalTimeoutMultiplier = c_MAXDWORD
 		timeouts.ReadTotalTimeoutConstant = timeout
+		timeouts.WriteTotalTimeoutMultiplier = timeout
 		timeouts.WriteTotalTimeoutConstant = timeout
 	}
-	err := GetCommTimeouts(p.handle, &p.oldTimeouts)
+	var err error
+	err = GetCommTimeouts(p.handle, &p.oldTimeouts)
 	if err != nil {
 		return err
 	}
 	err = SetCommTimeouts(p.handle, &timeouts)
 	if err != nil {
-		// reset
-		SetCommTimeouts(p.handle, &p.oldTimeouts)
+		return err
 	}
 	return err
 }
@@ -110,7 +109,7 @@ func (p *port) setTimeouts(c *Config) error {
 func (p *port) setSerialConfig(c *Config) error {
 	var dcb c_DCB
 	if c.BaudRate == 0 {
-		dcb.BaudRate = 19200
+		dcb.BaudRate = 9600
 	} else {
 		dcb.BaudRate = toDWORD(c.BaudRate)
 	}
@@ -150,39 +149,25 @@ func (p *port) setSerialConfig(c *Config) error {
 	if err != nil {
 		return err
 	}
-	err = SetCommState(p.handle, &dcb)
-	if err != nil {
-		SetCommState(p.handle, &p.oldDCB)
-	}
-	return err
+	return SetCommState(p.handle, &dcb)
 }
 
-func newHandle(c *Config) (handle syscall.Handle, err error) {
-	// add a "\\.\" prefix, e.g. "\\.\COM2"
-	// optional for COM1-9, required for COM10 and up
-	//
-	if !strings.HasPrefix(c.Address, `\\.\`) {
-		c.Address = `\\.\` + c.Address
+func newHandle(c *Config) (handle windows.Handle, err error) {
+	address := c.Address
+	if !strings.HasPrefix(address, `\\.\`) {
+		address = `\\.\` + address
 	}
-	ptr, err := syscall.UTF16PtrFromString(c.Address)
+	ptr, err := windows.UTF16PtrFromString(address)
 	if err != nil {
-		return handle, err
+		return 0, err
 	}
-	handle, err = syscall.CreateFile(
+	return windows.CreateFile(
 		ptr,
-		syscall.GENERIC_READ|syscall.GENERIC_WRITE,
-		0,                     // mode
-		nil,                   // security
-		syscall.OPEN_EXISTING, // create mode
-		0,                     // attributes
-		0)                     // templates
-	return
-}
-
-func (p *port) SetReadDeadline(t time.Time) error {
-	return nil
-}
-
-func (p *port) SetWriteDeadline(t time.Time) error {
-	return nil
+		windows.GENERIC_READ|windows.GENERIC_WRITE,
+		0,                     // dwShareMode: 0 for exclusive access
+		nil,                   // lpSecurityAttributes: nil for default security
+		windows.OPEN_EXISTING, // dwCreationDisposition: open an existing port
+		0,                     // dwFlagsAndAttributes: 0 for default
+		0,                     // hTemplateFile: 0 for no template
+	)
 }

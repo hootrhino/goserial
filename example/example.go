@@ -21,7 +21,7 @@ var (
 )
 
 func main() {
-	flag.StringVar(&address, "a", "/dev/ttyUSB0", "address")
+	flag.StringVar(&address, "a", "COM16", "address")
 	flag.IntVar(&baudrate, "b", 115200, "baud rate")
 	flag.IntVar(&databits, "d", 8, "data bits")
 	flag.IntVar(&stopbits, "s", 1, "stop bits")
@@ -35,7 +35,7 @@ func main() {
 		DataBits: databits,
 		StopBits: stopbits,
 		Parity:   parity,
-		Timeout:  30 * time.Second,
+		Timeout:  3 * time.Second,
 	}
 	log.Printf("connecting %+v", config)
 	port, err := serial.Open(&config)

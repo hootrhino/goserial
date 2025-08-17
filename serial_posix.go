@@ -264,11 +264,3 @@ func enableRS485(fd int, config *RS485Config) error {
 	}
 	return nil
 }
-
-func (p *port) SetReadDeadline(t time.Time) error {
-	return nil
-}
-
-func (p *port) SetWriteDeadline(t time.Time) error {
-	return nil
-}
