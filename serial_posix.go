@@ -85,16 +85,16 @@ func (p *port) Close() (err error) {
 
 // ReadFull tries to read len(b) bytes from the serial port within the timeout.
 // Returns the number of bytes actually read and ErrTimeout if timeout occurs.
-func (p *port) ReadFull(b []byte) (int, error) {
+func (p *port) ReadFull(b []byte, timeoutMs int) (int, error) {
 	total := 0
 	start := time.Now()
 
 	for total < len(b) {
 		// Calculate remaining timeout
 		var tv *syscall.Timeval
-		if p.timeout > 0 {
+		if timeoutMs > 0 {
 			elapsed := time.Since(start)
-			remaining := p.timeout - elapsed
+			remaining := time.Duration(timeoutMs) - elapsed
 			if remaining <= 0 {
 				return total, ErrTimeout
 			}
