@@ -2,8 +2,10 @@ package serial
 
 import (
 	"fmt"
-	"golang.org/x/sys/windows"
 	"strings"
+	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 type port struct {
@@ -70,6 +72,33 @@ func (p *port) Read(b []byte) (n int, err error) {
 	}
 	n = int(done)
 	return
+}
+
+func (p *port) ReadFull(b []byte, timeoutMs int) (int, error) {
+	total := 0
+	start := time.Now()
+
+	for total < len(b) {
+		remaining := len(b) - total
+		n := remaining
+		buf := b[total:]
+
+		var done uint32
+		err := windows.ReadFile(p.handle, buf[:n], &done, nil)
+		if err != nil {
+			return total, err
+		}
+		if done == 0 {
+			if time.Since(start) > time.Duration(timeoutMs)*time.Millisecond {
+				return total, ErrTimeout
+			}
+			time.Sleep(1 * time.Millisecond)
+			continue
+		}
+		total += int(done)
+	}
+
+	return total, nil
 }
 
 // Write writes data to the serial port.

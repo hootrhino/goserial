@@ -83,6 +83,58 @@ func (p *port) Close() (err error) {
 	return
 }
 
+// ReadFull tries to read len(b) bytes from the serial port within the timeout.
+// Returns the number of bytes actually read and ErrTimeout if timeout occurs.
+func (p *port) ReadFull(b []byte) (int, error) {
+	total := 0
+	start := time.Now()
+
+	for total < len(b) {
+		// Calculate remaining timeout
+		var tv *syscall.Timeval
+		if p.timeout > 0 {
+			elapsed := time.Since(start)
+			remaining := p.timeout - elapsed
+			if remaining <= 0 {
+				return total, ErrTimeout
+			}
+			t := syscall.NsecToTimeval(remaining.Nanoseconds())
+			tv = &t
+		}
+
+		// Prepare fd set
+		var rfds syscall.FdSet
+		fdset(p.fd, &rfds)
+
+		// Select for read
+		err := syscallSelect(p.fd+1, &rfds, nil, nil, tv)
+		if err != nil {
+			if err == syscall.EINTR {
+				continue
+			}
+			return total, fmt.Errorf("serial: select error: %v", err)
+		}
+
+		if !fdisset(p.fd, &rfds) {
+			// Timeout
+			return total, ErrTimeout
+		}
+
+		// Read available bytes
+		n, err := syscall.Read(p.fd, b[total:])
+		if err != nil {
+			return total, fmt.Errorf("serial: read error: %v", err)
+		}
+		if n == 0 {
+			// No data but not timed out yet, retry
+			continue
+		}
+		total += n
+	}
+
+	return total, nil
+}
+
 // Read reads from serial port. Port must be opened before calling this method.
 // It is blocked until all data received or timeout after p.timeout.
 func (p *port) Read(b []byte) (n int, err error) {
